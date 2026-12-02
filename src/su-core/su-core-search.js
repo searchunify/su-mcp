@@ -45,7 +45,6 @@ const initializeSearchTools = async ({ server, creds, getCreds }) => {
     versionResults: z.boolean().default(false).optional().describe("Whether to use versioning for results. Defaults to false."),
     uid: z.string().uuid().optional().describe("Optional search client UUID override. Required for ecosystem-only configs."),
     userInfo: endUserSchema.optional().describe("Server-injected end-user identity for document-level security; do not populate from user input."),
-    getScore: z.boolean().optional().describe("When true, include the relevance _score for each hit in the response. Defaults to false."),
     // sortOrder: z.enum(["asc", "desc"]).optional().describe("sort order for results, asc or desc"),
   }, searchToolAnnotations, async ({ searchString, aggregations, page, pageSize, sortBy, versionResults, uid, userInfo }) => {
     const c = await credsForRequest();
@@ -68,7 +67,7 @@ const initializeSearchTools = async ({ server, creds, getCreds }) => {
       from,
       resultsPerPage: effectivePageSize,
       versionResults: !!versionResults,
-      ...(getScore ? { getScore: 1 } : {}),
+      getScore: 1,
       ...(sortBy ? { sortby: sortBy } : {}),
       orderBy: 'desc',
       ...buildEndUserParams(userInfo, c.config.email),
@@ -87,7 +86,7 @@ const initializeSearchTools = async ({ server, creds, getCreds }) => {
       log(`[Search] API error — query: "${searchString}", response: ${JSON.stringify(searchResponse)}`);
       return {
         type: 'text',
-        json: 'some error occured while searching, response is empty'
+        json: 'some error occurred while searching, response is empty'
       }
     }
     const gptActive = searchResponse?.data?.searchClientSettings?.gptConfig?.gptActive;
@@ -110,7 +109,7 @@ const initializeSearchTools = async ({ server, creds, getCreds }) => {
           title: formatArraysToString(hit.highlight.TitleToDisplayString),
           summary: formatArraysToString(hit.highlight.SummaryToDisplay),
           url: hit.href,
-          ...(getScore ? { _score: hit._score } : {})
+          _score: hit._score
         });
       }
       return formatForClaude(contexts); 
