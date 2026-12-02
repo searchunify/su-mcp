@@ -45,6 +45,7 @@ const initializeSearchTools = async ({ server, creds, getCreds }) => {
     versionResults: z.boolean().default(false).optional().describe("Whether to use versioning for results. Defaults to false."),
     uid: z.string().uuid().optional().describe("Optional search client UUID override. Required for ecosystem-only configs."),
     userInfo: endUserSchema.optional().describe("Server-injected end-user identity for document-level security; do not populate from user input."),
+    getScore: z.boolean().optional().describe("When true, include the relevance _score for each hit in the response. Defaults to false."),
     // sortOrder: z.enum(["asc", "desc"]).optional().describe("sort order for results, asc or desc"),
   }, searchToolAnnotations, async ({ searchString, aggregations, page, pageSize, sortBy, versionResults, uid, userInfo }) => {
     const c = await credsForRequest();
@@ -67,6 +68,7 @@ const initializeSearchTools = async ({ server, creds, getCreds }) => {
       from,
       resultsPerPage: effectivePageSize,
       versionResults: !!versionResults,
+      ...(getScore ? { getScore: 1 } : {}),
       ...(sortBy ? { sortby: sortBy } : {}),
       orderBy: 'desc',
       ...buildEndUserParams(userInfo, c.config.email),
@@ -103,10 +105,12 @@ const initializeSearchTools = async ({ server, creds, getCreds }) => {
       const contexts = [];
       
       for(let i = 0; i < searchResponse.data?.result?.hits?.length; i++){
+        const hit = searchResponse.data?.result?.hits[i];
         contexts.push({
-        title: formatArraysToString(searchResponse.data.result.hits[i].highlight.TitleToDisplayString),
-        summary: formatArraysToString(searchResponse.data.result.hits[i].highlight.SummaryToDisplay),
-        url: searchResponse.data.result.hits[i].href
+          title: formatArraysToString(hit.highlight.TitleToDisplayString),
+          summary: formatArraysToString(hit.highlight.SummaryToDisplay),
+          url: hit.href,
+          ...(getScore ? { _score: hit._score } : {})
         });
       }
       return formatForClaude(contexts); 
