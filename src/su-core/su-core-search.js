@@ -85,7 +85,7 @@ const initializeSearchTools = async ({ server, creds, getCreds }) => {
       log(`[Search] API error — query: "${searchString}", response: ${JSON.stringify(searchResponse)}`);
       return {
         type: 'text',
-        json: 'some error occured while searching, response is empty'
+        json: 'some error occurred while searching, response is empty'
       }
     }
     const gptActive = searchResponse?.data?.searchClientSettings?.gptConfig?.gptActive;
@@ -103,10 +103,12 @@ const initializeSearchTools = async ({ server, creds, getCreds }) => {
       const contexts = [];
       
       for(let i = 0; i < searchResponse.data?.result?.hits?.length; i++){
+        const hit = searchResponse.data?.result?.hits[i];
         contexts.push({
-        title: formatArraysToString(searchResponse.data.result.hits[i].highlight.TitleToDisplayString),
-        summary: formatArraysToString(searchResponse.data.result.hits[i].highlight.SummaryToDisplay),
-        url: searchResponse.data.result.hits[i].href
+          title: formatArraysToString(hit.highlight.TitleToDisplayString),
+          summary: formatArraysToString(hit.highlight.SummaryToDisplay),
+          url: hit.href,
+          _score: hit._score
         });
       }
       return formatForClaude(contexts); 
