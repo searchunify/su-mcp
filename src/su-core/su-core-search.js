@@ -67,7 +67,6 @@ const initializeSearchTools = async ({ server, creds, getCreds }) => {
       from,
       resultsPerPage: effectivePageSize,
       versionResults: !!versionResults,
-      getScore: 1,
       ...(sortBy ? { sortby: sortBy } : {}),
       orderBy: 'desc',
       ...buildEndUserParams(userInfo, c.config.email),
