@@ -6,20 +6,21 @@ import { AGENT_PARTNER_REPORT_TYPES, agentPartnerParamsDescription, handleAgentP
 import { LLM_USAGE_REPORT_TYPES, llmUsageParamsDescription, handleLlmUsageReport } from "./llm-usage.js";
 
 /**
- * Agentic Suite Analytics report types, folded into the single `analytics` tool (see
- * su-core-analytics.js) rather than a separate tool - an LLM picks a tool by name/description
- * before filling in parameters, so a second tool wouldn't remove "which domain does this belong
- * to" ambiguity, it would just relocate it from reportType-selection to tool-selection.
+ * Agentic Suite Analytics report types, exposed by the dedicated `agentic-suite-analytics` MCP
+ * tool (see ./agentic-analytics-tool.js) - separate from the core `analytics` tool because they
+ * hit a different service (agentic-suite-analytics via the admin-server gateway), need a
+ * different credential scope (`AgenticAnalytics`) and have no use for the core tool's flat
+ * startDate/endDate/count fields.
  *
  * The MCP SDK registers `server.tool()` with a flat `.shape` only - Zod discriminated unions /
  * refinements on a composed schema are not applied by the SDK (see su-core-analytics.js), so
  * these report types cannot get their own strongly-typed parameter branch the way a
- * z.discriminatedUnion would allow. Rather than add ~40 more top-level fields to an already
- * very large flat shape, all agentic-analytics-specific parameters travel in one new object
- * field, `agenticParams` - the caller passes whatever that reportType needs as a JSON object.
+ * z.discriminatedUnion would allow. Rather than add ~40 top-level fields to a flat shape, all
+ * agentic-analytics-specific parameters travel in one object field, `agenticParams` - the caller
+ * passes whatever that reportType needs as a JSON object.
  *
- * This is the ONLY file su-core-analytics.js imports from - everything agentic-specific (enum
- * values, field shape, dispatch) lives here and in the domain files below, not in su-core/.
+ * This is the ONLY file agentic-analytics-tool.js dispatches through - everything agentic-specific
+ * (enum values, field shape, dispatch) lives here and in the domain files, not in su-core/.
  */
 export const AGENTIC_REPORT_TYPES = {
   ...CASE_QA_REPORT_TYPES,
@@ -35,9 +36,13 @@ export const agenticAnalyticsFieldShape = {
     .record(z.any())
     .optional()
     .describe(
-      "Parameters for Agentic Suite Analytics reportTypes (caseQa*/supportAgent*/agentPartner*/llmUsage*), " +
-        "as a flat JSON object matching su-sdk-js's method signature for that reportType. Examples: " +
-        `${caseQaParamsDescription}; ${supportAgentParamsDescription}; ${agentPartnerParamsDescription}; ${llmUsageParamsDescription}.`
+      [
+        "Parameters for the selected reportType, as one flat JSON object matching su-sdk-js's method signature for that report. Fields per domain:",
+        `  • Case QA / scorecards: ${caseQaParamsDescription}.`,
+        `  • Support Agent: ${supportAgentParamsDescription}.`,
+        `  • Agent Partner: ${agentPartnerParamsDescription}.`,
+        `  • LLM usage: ${llmUsageParamsDescription}.`,
+      ].join("\n")
     ),
   userInfo: z
     .object({})

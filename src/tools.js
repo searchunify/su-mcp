@@ -1,9 +1,12 @@
 import { initializeSuCoreTools } from "./su-core/index.js";
+import { initializeAgenticSuiteAnalyticsTools } from "./agentic/agentic-analytics-tool.js";
 import { loginToolAnnotations } from "./tool-annotations-meta.js";
 import { log } from "./logger.js";
 
 export const initializeTools = async ({ server, creds, getCreds, mcpSessionId, oauthProvider }) => {
   await initializeSuCoreTools({ server, creds, getCreds });
+  // Agentic Suite Analytics is its own tool (own service, own `AgenticAnalytics` scope) — see src/agentic/.
+  await initializeAgenticSuiteAnalyticsTools({ server, creds, getCreds });
 
   // Register the login tool only on the /mcp-connect endpoint (tool-based auth flow).
   // mcpSessionId and oauthProvider are only passed from the /mcp-connect handler.

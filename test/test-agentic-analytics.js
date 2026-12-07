@@ -1,7 +1,7 @@
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { jsonTextResult, callSdk } from '../src/agentic/shared.js';
+import { jsonTextResult, callSdk, stripWidgetMarkup, sanitizeReportData } from '../src/agentic/shared.js';
 import { CASE_QA_REPORT_TYPES, handleCaseQaReport } from '../src/agentic/case-qa.js';
 import { SUPPORT_AGENT_REPORT_TYPES, handleSupportAgentReport } from '../src/agentic/support-agent.js';
 import { AGENT_PARTNER_REPORT_TYPES, handleAgentPartnerReport } from '../src/agentic/agent-partner.js';
@@ -71,7 +71,7 @@ describe('Agentic Analytics report type counts', () => {
   });
 
   it('should have 9 Support Agent report types', () => {
-    assert.equal(Object.keys(SUPPORT_AGENT_REPORT_TYPES).length, 9);
+    assert.equal(Object.keys(SUPPORT_AGENT_REPORT_TYPES).length, 11);
   });
 
   it('should have 29 Agent Partner report types', () => {
@@ -88,9 +88,9 @@ describe('Agentic Analytics report type counts', () => {
       Object.keys(SUPPORT_AGENT_REPORT_TYPES).length +
       Object.keys(AGENT_PARTNER_REPORT_TYPES).length +
       Object.keys(LLM_USAGE_REPORT_TYPES).length;
-    assert.equal(domainTotal, 47);
-    assert.equal(Object.keys(AGENTIC_REPORT_TYPES).length, 47);
-    assert.equal(AGENTIC_REPORT_TYPE_SET.size, 47);
+    assert.equal(domainTotal, 49);
+    assert.equal(Object.keys(AGENTIC_REPORT_TYPES).length, 49);
+    assert.equal(AGENTIC_REPORT_TYPE_SET.size, 49);
   });
 
   it('should expose the agenticParams field in the shared field shape', () => {
@@ -229,6 +229,83 @@ describe('handleAgenticAnalyticsReport (index.js aggregator)', () => {
   });
 });
 
+// --- shared.js: widget markup sanitizer (regression: transcript case card hijacked the L1 answer) ---
+
+const CASES_BLOCK =
+  '<<SU_CASES>>{"type":"cases_list","heading":"Here are your cases:","source":"salesforce","cases":[' +
+  '{"caseNumber":"00002637","title":"I am unable to authenticate on the Okta platform via OAuth","status":"New","priority":"Medium"},' +
+  '{"caseNumber":"00002636","title":"I am unable to configure Salesforce content source","status":"New","priority":"High"}]}<<SU_CASES_END>>';
+
+describe('agentic/shared.js - stripWidgetMarkup', () => {
+  it('should turn a cases card block into a human note with numbers, titles and status', () => {
+    const out = stripWidgetMarkup(`text: ${CASES_BLOCK}`);
+    assert.equal(out.includes('<<SU_'), false);
+    assert.equal(out, 'text: [case card shown: #00002637 "I am unable to authenticate on the Okta platform via OAuth" (New), #00002636 "I am unable to configure Salesforce content source" (New)]');
+  });
+
+  it('should cap the note at five cases and count the rest', () => {
+    const cases = Array.from({ length: 7 }, (_, i) => ({ caseNumber: `0000${i}`, title: `t${i}` }));
+    const out = stripWidgetMarkup(`<<SU_CASES>>${JSON.stringify({ cases })}<<SU_CASES_END>>`);
+    assert.match(out, /#00004 "t4", \+2 more\]$/);
+  });
+
+  it('should fall back to a generic note on malformed JSON and handle unknown card kinds and stray markers', () => {
+    assert.equal(stripWidgetMarkup('<<SU_CASES>>not json<<SU_CASES_END>>'), '[case card shown]');
+    assert.equal(stripWidgetMarkup('a <<SU_LIVE_AGENT>>{}<<SU_LIVE_AGENT_END>> b'), 'a [live agent card shown] b');
+    assert.equal(stripWidgetMarkup('x <<SU_CASES>> y <<SU_CASES_END>> z <<SU_FOO>>'), 'x [case card shown] z ');
+  });
+});
+
+describe('agentic/shared.js - sanitizeReportData', () => {
+  it('should return untouched data as the same reference when no markup is present', () => {
+    const data = { messages: [{ role: 'user', text: 'hi' }], meta: { isEmpty: false } };
+    assert.equal(sanitizeReportData(data), data);
+  });
+
+  it('should strip markup from nested strings and leave numbers/booleans alone', () => {
+    const data = { messages: [{ role: 'agent', text: CASES_BLOCK, ts: 1 }], ok: true };
+    const out = sanitizeReportData(data);
+    assert.equal(out.messages[0].text.includes('<<SU_'), false);
+    assert.match(out.messages[0].text, /#00002637/);
+    assert.equal(out.messages[0].ts, 1);
+    assert.equal(out.ok, true);
+  });
+
+  it('should be applied by callSdk so the model never sees raw card markup', async () => {
+    const result = await callSdk(
+      'supportAgentSessionTranscript',
+      Promise.resolve({ status: true, data: [{ role: 'user', text: 'give me list of my recent cases' }, { role: 'agent', text: CASES_BLOCK }] })
+    );
+    const text = result.content[0].text;
+    assert.equal(text.includes('<<SU_'), false);
+    assert.match(text, /case card shown: #00002637/);
+  });
+});
+
+// --- support-agent.js: sentiment reports (su-sdk >= 2.1.8) ---
+
+describe('support-agent.js - sentiment reportTypes', () => {
+  it('should be part of the agentic catalog (49 reportTypes)', () => {
+    assert.ok(AGENTIC_REPORT_TYPE_SET.has('supportAgentSentimentOverview'));
+    assert.ok(AGENTIC_REPORT_TYPE_SET.has('supportAgentSentimentTrend'));
+    assert.equal(AGENTIC_REPORT_TYPE_SET.size, 49);
+  });
+
+  it('should dispatch to the SDK sentiment methods with the caller params', async () => {
+    const getSentimentOverview = mock.fn(async () => ({ status: true, data: { averageScore: 49, sentiment: 'neutral' } }));
+    const getSentimentTrend = mock.fn(async () => ({ status: true, data: [{ label: 'Nov 4 – 8', positive: 9 }] }));
+    const suRestClient = { SupportAgentAnalytics: () => ({ getSentimentOverview, getSentimentTrend }) };
+
+    const overview = await handleSupportAgentReport('supportAgentSentimentOverview', { datePreset: 'last30Days' }, suRestClient);
+    assert.deepEqual(getSentimentOverview.mock.calls[0].arguments, [{ datePreset: 'last30Days' }]);
+    assert.ok(overview.content[0].text.includes('averageScore: 49'));
+
+    const trend = await handleSupportAgentReport('supportAgentSentimentTrend', { datePreset: 'last30Days', granularity: 'weekly' }, suRestClient);
+    assert.deepEqual(getSentimentTrend.mock.calls[0].arguments, [{ datePreset: 'last30Days', granularity: 'weekly' }]);
+    assert.ok(trend.content[0].text.includes('positive: 9'));
+  });
+});
+
 // --- Module imports (ESM sanity) ---
 
 describe('Module imports', () => {
@@ -237,24 +314,152 @@ describe('Module imports', () => {
     assert.equal(typeof mod.handleAgenticAnalyticsReport, 'function');
   });
 
-  it('should import su-core-analytics.js (consumer of src/agentic/index.js) without error', async () => {
+  it('should import su-core-analytics.js (core analytics only, no agentic coupling) without error', async () => {
     const mod = await import('../src/su-core/su-core-analytics.js');
     assert.ok(mod.initializeAnalyticsTools);
   });
+
+  it('should import src/agentic/agentic-analytics-tool.js without error', async () => {
+    const mod = await import('../src/agentic/agentic-analytics-tool.js');
+    assert.equal(typeof mod.initializeAgenticSuiteAnalyticsTools, 'function');
+    assert.equal(mod.AGENTIC_SUITE_ANALYTICS_TOOL_NAME, 'agentic-suite-analytics');
+  });
 });
 
-// --- analytics tool: agentic dispatch error handling (regression) ---
+// --- agentic-suite-analytics tool: registration + schema ---
 
-describe('analytics tool - agentic dispatch error handling', () => {
-  it('should catch a synchronous throw from the SDK (e.g. Joi validation) and return {error, reportType}, not propagate', async () => {
-    const { initializeAnalyticsTools } = await import('../src/su-core/su-core-analytics.js');
+const registerBothTools = async (creds = { suRestClient: {} }) => {
+  const { initializeAnalyticsTools } = await import('../src/su-core/su-core-analytics.js');
+  const { initializeAgenticSuiteAnalyticsTools } = await import('../src/agentic/agentic-analytics-tool.js');
+  const tools = {};
+  const server = {
+    tool: (name, description, schema, annotations, handler) => {
+      tools[name] = { description, schema, annotations, handler };
+    },
+  };
+  await initializeAnalyticsTools({ server, creds });
+  await initializeAgenticSuiteAnalyticsTools({ server, creds });
 
-    let analyticsHandler;
-    const server = {
-      tool: (name, _description, _schema, _annotations, handler) => {
-        if (name === 'analytics') analyticsHandler = handler;
+  return tools;
+};
+
+describe('agentic-suite-analytics tool - registration', () => {
+  it('should register as its own tool with only reportType / agenticParams / userInfo fields', async () => {
+    const tools = await registerBothTools();
+    const tool = tools['agentic-suite-analytics'];
+    assert.ok(tool, 'agentic-suite-analytics must be registered');
+    assert.deepEqual(Object.keys(tool.schema).sort(), ['agenticParams', 'reportType', 'userInfo']);
+    assert.equal(tool.annotations.title, 'Agentic Suite Analytics');
+    assert.equal(tool.annotations.readOnlyHint, true);
+  });
+
+  it('should accept exactly the agentic reportTypes and reject core analytics ones', async () => {
+    const tools = await registerBothTools();
+    const { reportType } = tools['agentic-suite-analytics'].schema;
+    for (const value of AGENTIC_REPORT_TYPE_SET) {
+      assert.ok(reportType.safeParse(value).success, `${value} should be accepted`);
+    }
+    assert.equal(reportType.safeParse('tileDataContent').success, false);
+    assert.equal(reportType.safeParse('leadershipAssistedSelfSolveVolume').success, false);
+  });
+
+  it('should keep the core analytics tool free of agentic reportTypes and agenticParams', async () => {
+    const tools = await registerBothTools();
+    const { schema } = tools.analytics;
+    assert.equal('agenticParams' in schema, false);
+    for (const value of AGENTIC_REPORT_TYPE_SET) {
+      assert.equal(schema.reportType.safeParse(value).success, false, `${value} must not be on analytics`);
+    }
+    assert.ok(schema.reportType.safeParse('tileDataContent').success);
+  });
+
+  it('should require count on the core analytics tool again (only agentic reportTypes had no use for it)', async () => {
+    const tools = await registerBothTools();
+    assert.equal(tools.analytics.schema.count.safeParse(undefined).success, false);
+    assert.ok(tools.analytics.schema.count.safeParse(10).success);
+  });
+});
+
+describe('agentic-suite-analytics tool - formatted descriptions', () => {
+  it('should render the agentic catalog as markdown sections and cover every reportType', async () => {
+    const tools = await registerBothTools();
+    const { description } = tools['agentic-suite-analytics'];
+    for (const heading of [
+      'How to call',
+      '1. Case QA / agent scorecards',
+      '2. Support Agent (bot/conversation) analytics',
+      '3. Agent Partner self-service reporting',
+      '4. LLM token/cost consumption',
+    ]) {
+      assert.ok(description.includes(`\n\n${heading}\n`), `missing section ${heading}`);
+    }
+    assert.ok(description.split('\n').filter((l) => l.startsWith('  • ')).length >= 10, 'bullets expected');
+    assert.equal(description.includes('**'), false, 'no markdown bold - admin UIs render the text verbatim');
+    assert.equal(description.includes('`'), false, 'no backticks - admin UIs render the text verbatim');
+    for (const value of AGENTIC_REPORT_TYPE_SET) {
+      const base = value.replace(/Export$/, '');
+      const listed = description.includes(value) || (value !== base && description.includes(`${base} (+Export)`));
+      assert.ok(listed, `${value} missing from the description catalog`);
+    }
+    assert.match(description, /AgenticAnalytics/);
+    assert.match(description, /core analytics tool/);
+  });
+
+  it('should format the core analytics description as sections and point agentic questions at the new tool', async () => {
+    const tools = await registerBothTools();
+    const { description } = tools.analytics;
+    for (const heading of ['1. Raw APIs', '2. Conversions tab', '3. Content Gap tab', '4. Overview tab', '5. Disambiguation', '6. Leadership dashboard', '7. Executive orchestrations', '8. Scope']) {
+      assert.ok(description.includes(`\n\n${heading}`), `missing section ${heading}`);
+    }
+    assert.equal(description.includes('**'), false, 'no markdown bold');
+    assert.match(description, /agentic-suite-analytics/);
+    assert.equal(description.includes('caseQaFilters'), false);
+  });
+
+  it('should format agenticParams field description per domain', async () => {
+    const tools = await registerBothTools();
+    const fieldDescription = tools['agentic-suite-analytics'].schema.agenticParams.description;
+    for (const line of ['  • Case QA / scorecards:', '  • Support Agent:', '  • Agent Partner:', '  • LLM usage:']) {
+      assert.ok(fieldDescription.includes(`\n${line}`), `missing ${line}`);
+    }
+  });
+});
+
+// --- agentic-suite-analytics tool: handler behaviour ---
+
+describe('agentic-suite-analytics tool - handler', () => {
+  it('should nudge to the login tool when there are no creds', async () => {
+    const { initializeAgenticSuiteAnalyticsTools } = await import('../src/agentic/agentic-analytics-tool.js');
+    let handler;
+    const server = { tool: (_n, _d, _s, _a, h) => { handler = h; } };
+    await initializeAgenticSuiteAnalyticsTools({ server, creds: null });
+    const result = await handler({ reportType: 'supportAgentAgents' });
+    assert.match(result.content[0].text, /login/);
+  });
+
+  it('should resolve creds per request via getCreds and dispatch to the domain handler', async () => {
+    const { initializeAgenticSuiteAnalyticsTools } = await import('../src/agentic/agentic-analytics-tool.js');
+    const getAgents = mock.fn(async () => ({ status: true, data: [{ id: 'a1', name: 'Bot' }] }));
+    const creds = {
+      suRestClient: {
+        CaseQa: () => ({}),
+        SupportAgentAnalytics: () => ({ getAgents }),
+        AgentPartnerAnalytics: () => ({}),
+        LlmUsage: () => ({}),
       },
     };
+    let handler;
+    const server = { tool: (_n, _d, _s, _a, h) => { handler = h; } };
+    await initializeAgenticSuiteAnalyticsTools({ server, creds: null, getCreds: async () => creds });
+    const result = await handler({ reportType: 'supportAgentAgents', agenticParams: {} });
+    assert.equal(getAgents.mock.calls.length, 1);
+    assert.ok(result.content[0].text.includes('Bot'));
+  });
+
+  it('should catch a synchronous throw from the SDK (e.g. Joi validation) and return {error, reportType}, not propagate', async () => {
+    const { initializeAgenticSuiteAnalyticsTools } = await import('../src/agentic/agentic-analytics-tool.js');
+    let handler;
+    const server = { tool: (_n, _d, _s, _a, h) => { handler = h; } };
     // handleAgenticAnalyticsReport's ??-chain calls every domain's suRestClient.<Domain>()
     // accessor unconditionally before checking reportType (see the aggregator test above),
     // so all four must be present even though only CaseQa's method is expected to be invoked.
@@ -270,38 +475,10 @@ describe('analytics tool - agentic dispatch error handling', () => {
         LlmUsage: () => ({}),
       },
     };
-
-    await initializeAnalyticsTools({ server, creds });
-    assert.equal(typeof analyticsHandler, 'function');
-
-    const result = await analyticsHandler({
-      reportType: 'caseQaDetail',
-      agenticParams: { caseId: 'c1', uid: 'u1' },
-    });
+    await initializeAgenticSuiteAnalyticsTools({ server, creds });
+    const result = await handler({ reportType: 'caseQaDetail', agenticParams: { caseId: 'c1', uid: 'u1' } });
     const parsed = JSON.parse(result.content[0].text);
     assert.equal(parsed.reportType, 'caseQaDetail');
     assert.match(parsed.error, /analyticsId/);
-  });
-});
-
-// --- analytics tool: top-level `count` schema (regression) ---
-
-describe('analytics tool schema - count field', () => {
-  it('should not require count (agentic reportTypes never use it; live-confirmed to 404-block every agentic call before this fix)', async () => {
-    const { initializeAnalyticsTools } = await import('../src/su-core/su-core-analytics.js');
-
-    let analyticsSchema;
-    const server = {
-      tool: (name, _description, schema) => {
-        if (name === 'analytics') analyticsSchema = schema;
-      },
-    };
-    const creds = { suRestClient: {} };
-
-    await initializeAnalyticsTools({ server, creds });
-    assert.ok(analyticsSchema?.count, 'count field should exist on the schema');
-
-    const result = analyticsSchema.count.safeParse(undefined);
-    assert.ok(result.success, 'count should be optional, not required');
   });
 });
