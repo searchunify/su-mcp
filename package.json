@@ -19,7 +19,7 @@
     "url": "https://github.com/searchunify/su-mcp/issues"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.0.0"
   },
   "type": "module",
   "author": "Ashish Prasher <ashish.prasher@grazitti.com>",
@@ -29,7 +29,7 @@
     "@modelcontextprotocol/sdk": "^1.28.0",
     "express": "^5.2.1",
     "ioredis": "^5.10.1",
-    "su-sdk": "^2.1.8",
+    "su-sdk": "2.1.8",
     "zod": "^3.24.3"
   },
   "devDependencies": {

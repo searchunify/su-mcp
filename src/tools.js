@@ -2,8 +2,10 @@ import { initializeSuCoreTools } from "./su-core/index.js";
 import { initializeAgenticSuiteAnalyticsTools } from "./agentic/agentic-analytics-tool.js";
 import { loginToolAnnotations } from "./tool-annotations-meta.js";
 import { log } from "./logger.js";
+import { withUsageTracking } from "./usage-context.js";
 
 export const initializeTools = async ({ server, creds, getCreds, mcpSessionId, oauthProvider }) => {
+  withUsageTracking(server);
   await initializeSuCoreTools({ server, creds, getCreds });
   // Agentic Suite Analytics is its own tool (own service, own `AgenticAnalytics` scope) — see src/agentic/.
   await initializeAgenticSuiteAnalyticsTools({ server, creds, getCreds });

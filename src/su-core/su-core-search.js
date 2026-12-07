@@ -78,17 +78,18 @@ const initializeSearchTools = async ({ server, creds, getCreds }) => {
 
     const effectiveEmail = requestParams.email;
     const maskedEmail = effectiveEmail ? `${effectiveEmail[0]}****@${effectiveEmail.split('@')[1]}` : '(none)';
-    log(`[Search] query: "${searchString}" uid: ${effectiveUid} email: ${maskedEmail} endUser: ${userInfo?.email ? 'yes' : 'no'}`);
+    log(`[Search] query: ${JSON.stringify(searchString)} aggregations: ${JSON.stringify(aggregations ?? [])} uid: ${effectiveUid} email: ${maskedEmail} endUser: ${userInfo?.email ? 'yes' : 'no'}`);
     const searchResponse = await Search.getSearchResults(requestParams);
 
     if(!searchResponse?.data){
       log(`[Search] API error — query: "${searchString}", response: ${JSON.stringify(searchResponse)}`);
       return {
         type: 'text',
-        json: 'some error occured while searching, response is empty'
+        json: 'some error occurred while searching, response is empty'
       }
     }
     const gptActive = searchResponse?.data?.searchClientSettings?.gptConfig?.gptActive;
+    log(`[Search] gptActive: ${gptActive}`);
     if(gptActive){
       const contexts = searchResponse.data.searchClientSettings.gptConfig.gptContext.split("_SULLM_");
 
@@ -102,10 +103,12 @@ const initializeSearchTools = async ({ server, creds, getCreds }) => {
       const contexts = [];
       
       for(let i = 0; i < searchResponse.data?.result?.hits?.length; i++){
+        const hit = searchResponse.data?.result?.hits[i];
         contexts.push({
-        title: formatArraysToString(searchResponse.data.result.hits[i].highlight.TitleToDisplayString),
-        summary: formatArraysToString(searchResponse.data.result.hits[i].highlight.SummaryToDisplay),
-        url: searchResponse.data.result.hits[i].href
+          title: formatArraysToString(hit.highlight.TitleToDisplayString),
+          summary: formatArraysToString(hit.highlight.SummaryToDisplay),
+          url: hit.href,
+          _score: hit._score
         });
       }
       return formatForClaude(contexts); 
