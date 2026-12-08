@@ -92,13 +92,31 @@ const initializeSearchTools = async ({ server, creds, getCreds }) => {
     log(`[Search] gptActive: ${gptActive}`);
     if(gptActive){
       const contexts = searchResponse.data.searchClientSettings.gptConfig.gptContext.split("_SULLM_");
+      const gptLinks = searchResponse.data.searchClientSettings.gptConfig.gptLinks;
+      const hits = searchResponse.data?.result?.hits ?? [];
+      const scoreByHref = new Map(hits.filter((h) => h?.href).map((h) => [h.href, h._score]));
 
-      for(let i = 0; i < contexts.length; i++) {
-        if(searchResponse.data.searchClientSettings.gptConfig.gptLinks[i - 1]){
-          searchResponse.data.searchClientSettings.gptConfig.gptLinks[i - 1].description = contexts[i];
+      // Emit each gptLink as { title, href, _score, description } with
+      // _score placed BEFORE description. The downstream parser treats
+      // description as multi-line and would otherwise absorb any field
+      // following description as continuation text.
+      const enriched = gptLinks.map((link, i) => {
+        const out = {
+          title: link?.title,
+          href: link?.href
+        };
+        if (link?.href && scoreByHref.has(link.href)) {
+          out._score = scoreByHref.get(link.href);
         }
-      }
-      return formatForClaude(searchResponse.data.searchClientSettings.gptConfig.gptLinks); 
+        // contexts[0] is the lead-in before the first _SULLM_ separator,
+        // so each gptLink[i] pairs with contexts[i + 1].
+        if (contexts[i + 1] !== undefined) {
+          out.description = contexts[i + 1];
+        }
+        return out;
+      });
+
+      return formatForClaude(enriched);
     } else {
       const contexts = [];
       
