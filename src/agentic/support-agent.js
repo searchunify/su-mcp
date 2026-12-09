@@ -15,6 +15,32 @@ export const SUPPORT_AGENT_REPORT_TYPES = {
   supportAgentSentimentTrend: "supportAgentSentimentTrend",
 };
 
+/**
+ * What each report returns, in the words of the Support Agent dashboard (Agentic Suite admin
+ * panel: AI Support Agent → Overview / Sentiment Analysis / Chat Logs). Rendered into the tool
+ * description next to the report id so the model can pick a report from the page it is on.
+ */
+export const SUPPORT_AGENT_REPORT_MEANINGS = {
+  [SUPPORT_AGENT_REPORT_TYPES.supportAgentAgents]:
+    "discovery, no params: every support agent of the tenant with its uid",
+  [SUPPORT_AGENT_REPORT_TYPES.supportAgentKpis]:
+    "the Overview tiles for a period: Total Chats, Avg Chats per Session, Avg Messages per Chat, CSAT and the " +
+    "outcome split (Contained, Handover, Abandoned, Unsuccessful) - the answer to any headline number question",
+  [SUPPORT_AGENT_REPORT_TYPES.supportAgentTrendsVolumeOutcome]: "chats per bucket (day/week) split by outcome",
+  [SUPPORT_AGENT_REPORT_TYPES.supportAgentTrendsDuration]:
+    "average conversation duration and resolution duration per bucket",
+  [SUPPORT_AGENT_REPORT_TYPES.supportAgentTrendsCsat]: "CSAT (stepwise and overall) and average interactions per bucket",
+  [SUPPORT_AGENT_REPORT_TYPES.supportAgentOutcomeDistribution]: "share of each outcome over the period",
+  [SUPPORT_AGENT_REPORT_TYPES.supportAgentSankey]: "conversation flow from start to outcome (the Overview sankey)",
+  [SUPPORT_AGENT_REPORT_TYPES.supportAgentSessions]:
+    "the Chat Logs table: one row per session with outcome, duration and agent; filter by outcome or search text",
+  [SUPPORT_AGENT_REPORT_TYPES.supportAgentSessionTranscript]:
+    "every message of one session (sessionId from supportAgentSessions)",
+  [SUPPORT_AGENT_REPORT_TYPES.supportAgentSentimentOverview]:
+    "the Sentiment Analysis tab: 0-100 average score and positive/neutral/negative distribution",
+  [SUPPORT_AGENT_REPORT_TYPES.supportAgentSentimentTrend]: "that positive/neutral/negative split per bucket",
+};
+
 export const supportAgentParamsDescription =
   '{"startDate"|"endDate"|"datePreset","granularity","agentIds"} for supportAgent trend/kpi/outcome/sankey/sentiment reportTypes ' +
   '(supportAgentSentimentOverview = 0-100 average score + positive/neutral/negative distribution, supportAgentSentimentTrend = that split per bucket) ' +

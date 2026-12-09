@@ -3,10 +3,10 @@ import { log } from "../logger.js";
 import { agenticSuiteAnalyticsToolAnnotations } from "../tool-annotations-meta.js";
 import { AGENTIC_REPORT_TYPES, agenticAnalyticsFieldShape, handleAgenticAnalyticsReport } from "./index.js";
 import { jsonTextResult } from "./shared.js";
-import { CASE_QA_REPORT_TYPES } from "./case-qa.js";
-import { SUPPORT_AGENT_REPORT_TYPES } from "./support-agent.js";
+import { CASE_QA_REPORT_TYPES, CASE_QA_REPORT_MEANINGS } from "./case-qa.js";
+import { SUPPORT_AGENT_REPORT_TYPES, SUPPORT_AGENT_REPORT_MEANINGS } from "./support-agent.js";
 import { AGENT_PARTNER_REPORT_TYPES } from "./agent-partner.js";
-import { LLM_USAGE_REPORT_TYPES } from "./llm-usage.js";
+import { LLM_USAGE_REPORT_TYPES, LLM_USAGE_REPORT_MEANINGS } from "./llm-usage.js";
 
 /**
  * `agentic-suite-analytics` MCP tool — the Agentic Suite Analytics reportTypes as their own tool,
@@ -40,6 +40,13 @@ const catalogLine = (values) => {
     .map((v) => (set.has(`${v}Export`) ? `${v} (+Export)` : v))
     .join(", ");
 };
+
+/**
+ * One "  • <reportType> - <meaning>" bullet per report (the id stays verbatim so the catalog test
+ * and the enum agree); a report without a meaning is listed by id alone.
+ */
+const describedCatalog = (values, meanings) =>
+  values.map((v) => (meanings[v] ? `${v} - ${meanings[v]}` : v));
 
 const AGENT_PARTNER_DISCOVERY_REPORT_TYPES = [
   AGENT_PARTNER_REPORT_TYPES.agentPartnerSearchClients,
@@ -78,6 +85,16 @@ export const buildAgenticSuiteAnalyticsDescription = () => {
       "Resolve names to ids with the discovery reportTypes below (call them first); never ask the end user for a uid or id.",
       "When the user names reportTypes, or asks for all the data / a dashboard summary, run every named report right away with defaults instead of asking first: datePreset last30Days when no period is given, all agents when none is named, page 1 of sessions.",
       "supportAgentSessionTranscript needs a sessionId: take it from a supportAgentSessions result in the same turn (the most recent session unless the user pointed at one); never ask the user for a sessionId.",
+      "Never invent ids: a uid, indexName, agentIds, sessionId or caseId comes from a discovery report, from the page context described below, or from the user; when none of those has it, run the discovery report first.",
+      'Example call: {"reportType": "supportAgentKpis", "agenticParams": {"datePreset": "last30Days", "agentIds": ["<agent uid>"]}} - everything except reportType goes inside agenticParams.',
+    ]),
+    section("Which reports for which admin-panel page", [
+      "Messages sent from the Agentic Suite admin panel end with a page context: [Context: source: agentic-suite-analytics, product: <page>, tab: <tab>, startDate: <date>, endDate: <date>, and sometimes searchClientUid / searchClientName or agentUids / agentNames]. product and tab name the page the admin is looking at and source names the sender; none of the three is an id, so never pass source, product or tab as uid, indexName, agentIds or any other parameter.",
+      `product AI Support Agent = section 2. tab overview = the Overview tiles and charts: ${SUPPORT_AGENT_REPORT_TYPES.supportAgentKpis} for every headline number (Total Chats, Avg Chats per Session, Avg Messages per Chat, CSAT, Contained / Handover / Abandoned), then the trend, outcome-distribution and sankey reports; tab sentiment = ${SUPPORT_AGENT_REPORT_TYPES.supportAgentSentimentOverview} and ${SUPPORT_AGENT_REPORT_TYPES.supportAgentSentimentTrend}; tab chat-logs = ${SUPPORT_AGENT_REPORT_TYPES.supportAgentSessions}, then ${SUPPORT_AGENT_REPORT_TYPES.supportAgentSessionTranscript} for one session. agentUids in the context are the agents selected in the page's Agent filter: pass them as agentIds on every Support Agent report so the numbers match the page; without agentUids the page shows all agents, so send no agentIds.`,
+      `product AI Case Quality Auditor = section 1. tab overview = ${CASE_QA_REPORT_TYPES.caseQaMetrics}, ${CASE_QA_REPORT_TYPES.caseQaCaseDetails}, ${CASE_QA_REPORT_TYPES.caseQaInsights}; tab agent-score-card = ${CASE_QA_REPORT_TYPES.agentScoreCardMetrics}. agentUids in the context are the support agents selected on the page: pass them as the agent filter.`,
+      `product AI Agent Partner = section 3 (tabs overview, adoption, feedback); product Agent Helper = the agentPartnerFeedback reports. uid is the context's searchClientUid; without one, call ${AGENT_PARTNER_REPORT_TYPES.agentPartnerSearchClients} and ask the user which search client, never guess.`,
+      "startDate and endDate in the context are the default period for every report on that page; a period the user types wins.",
+      "A question about a number the page shows (\"total chats in last 30 days?\", \"what is the CSAT?\") asks for the report behind that tile for the context's period: call it directly, never a knowledge-base search.",
     ]),
     section("How to present results", [
       "First line: the direct answer or headline number, no preamble. Never paste the tool output verbatim and never show internals: no reportType codes, tool or parameter names, JSON, raw key: value rows, SQL or error codes.",
@@ -92,22 +109,26 @@ export const buildAgenticSuiteAnalyticsDescription = () => {
       "Close with at most one next step that this tool can actually do (another report, another period, one agent or session); never offer exports, CSV files, downloads or chart images.",
     ]),
     section("1. Case QA / agent scorecards", [
-      catalogLine(caseQa),
-      `${CASE_QA_REPORT_TYPES.caseQaFilters} is the discovery call (no params): the tenant's aiAgentUid / teamId / managerEmail values. ${CASE_QA_REPORT_TYPES.myScoreCard} / ${CASE_QA_REPORT_TYPES.myScoreCardDetails} are bound to the caller's own identity.`,
+      "Quality audits of human support cases (the AI Case Quality Auditor pages): scores, compliance and per-agent scorecards.",
+      ...describedCatalog(caseQa, CASE_QA_REPORT_MEANINGS),
+      `Call ${CASE_QA_REPORT_TYPES.caseQaFilters} first when the user names an agent, team or manager; pass the resolved ids in the filters.`,
     ]),
     section("2. Support Agent (bot/conversation) analytics", [
-      catalogLine(supportAgent),
-      `${SUPPORT_AGENT_REPORT_TYPES.supportAgentAgents} is the discovery call (no params): every agent for the tenant with its uid; pass the resolved uid(s) as agentIds.`,
+      "Conversations handled by the AI support agents (chat bots): the AI Support Agent dashboard with its Overview, Sentiment Analysis and Chat Logs tabs.",
+      ...describedCatalog(supportAgent, SUPPORT_AGENT_REPORT_MEANINGS),
+      `${SUPPORT_AGENT_REPORT_TYPES.supportAgentAgents} is the discovery call (no params): every agent for the tenant with its uid; pass the resolved uid(s) as agentIds. Without agentIds every report covers all agents.`,
     ]),
     section("3. Agent Partner self-service reporting", [
+      "Reports of the AI Agent Partner and Agent Helper (the assistant human support agents use inside their CRM): adoption, engagement, resolution time, tag trends and feedback, always for one search client.",
       "Flat fields, no filters wrapper. (+Export) marks a <reportType>Export twin that delivers the same report by email or download.",
-      `Discovery: ${catalogLine(AGENT_PARTNER_DISCOVERY_REPORT_TYPES)}`,
-      `Adoption: ${catalogLine(agentPartnerGroup("agentPartnerAdoption"))}`,
-      `Overview: ${catalogLine(agentPartnerGroup("agentPartnerOverview"))}`,
-      `Tag trends: ${catalogLine(agentPartnerGroup("agentPartnerTagTrends"))}`,
-      `Feedback: ${catalogLine(agentPartnerGroup("agentPartnerFeedback"))}`,
+      "uid and indexName identify the search client: take them from the page context (searchClientUid) or from agentPartnerSearchClients; never derive them from any other value.",
+      `Discovery: ${catalogLine(AGENT_PARTNER_DISCOVERY_REPORT_TYPES)} - search clients, agents and products to filter by, feedback feature types and agent names.`,
+      `Adoption (Adoption tab): ${catalogLine(agentPartnerGroup("agentPartnerAdoption"))} - content-source usage, recommended-answer and agent-helper adoption, case escalation, average time to resolution, monthly or quarterly.`,
+      `Overview (Overview tab): ${catalogLine(agentPartnerGroup("agentPartnerOverview"))} - headline tiles, agent engagement, MTTR and agent-wise tables for a date range.`,
+      `Tag trends: ${catalogLine(agentPartnerGroup("agentPartnerTagTrends"))} - spike watchlist, tag frequency and top tag pairs by agent or product.`,
+      `Feedback (Feedback Analysis tab): ${catalogLine(agentPartnerGroup("agentPartnerFeedback"))} - thumbs up/down feedback on the assistant's responses, with details per case.`,
     ]),
-    section("4. LLM token/cost consumption", [catalogLine(llmUsage)]),
+    section("4. LLM token/cost consumption", describedCatalog(llmUsage, LLM_USAGE_REPORT_MEANINGS)),
   ].join("\n\n");
 };
 
@@ -124,13 +145,22 @@ export const agenticSuiteAnalyticsInputShape = {
   ...agenticAnalyticsFieldShape,
 };
 
+/**
+ * The input schema is a passthrough object (registered through registerTool; server.tool would wrap
+ * the shape in a plain object that strips unknown keys): models sometimes put a report's parameters
+ * beside reportType instead of inside agenticParams, and the handler folds them in (foldAgenticParams).
+ */
+export const agenticSuiteAnalyticsInputSchema = z.object(agenticSuiteAnalyticsInputShape).passthrough();
+
 export const initializeAgenticSuiteAnalyticsTools = async ({ server, creds, getCreds }) => {
   const c = async () => (getCreds ? await getCreds() : creds);
-  server.tool(
+  server.registerTool(
     AGENTIC_SUITE_ANALYTICS_TOOL_NAME,
-    agenticSuiteAnalyticsToolDescription,
-    agenticSuiteAnalyticsInputShape,
-    agenticSuiteAnalyticsToolAnnotations,
+    {
+      description: agenticSuiteAnalyticsToolDescription,
+      inputSchema: agenticSuiteAnalyticsInputSchema,
+      annotations: agenticSuiteAnalyticsToolAnnotations,
+    },
     async (args) => {
       const { reportType } = args;
       const credsForRequest = await c();

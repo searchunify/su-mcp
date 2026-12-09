@@ -12,6 +12,23 @@ export const CASE_QA_REPORT_TYPES = {
   myScoreCardDetails: "myScoreCardDetails",
 };
 
+/**
+ * What each report returns, in the words of the Case QA pages (Agentic Suite admin panel:
+ * AI Case Quality Auditor → Overview / Agent Score Card). Rendered into the tool description.
+ */
+export const CASE_QA_REPORT_MEANINGS = {
+  [CASE_QA_REPORT_TYPES.caseQaFilters]:
+    "discovery, no params: the tenant's aiAgentUid / teamId / managerEmail values for the filters",
+  [CASE_QA_REPORT_TYPES.caseQaMetrics]:
+    "the Overview metrics for a period and filters: audited cases, quality scores, compliance",
+  [CASE_QA_REPORT_TYPES.caseQaCaseDetails]: "the Overview case table: audited cases with their scores, paginated",
+  [CASE_QA_REPORT_TYPES.caseQaDetail]: "the full audit of one case",
+  [CASE_QA_REPORT_TYPES.caseQaInsights]: "insights and recurring issues across the audited cases",
+  [CASE_QA_REPORT_TYPES.agentScoreCardMetrics]: "the Agent Score Card tab: per-agent scores for the period",
+  [CASE_QA_REPORT_TYPES.myScoreCard]: "the caller's own scorecard (bound to the caller's identity)",
+  [CASE_QA_REPORT_TYPES.myScoreCardDetails]: "the cases behind the caller's own scorecard, paginated",
+};
+
 export const caseQaParamsDescription =
   '{"aiAgentUid","teamId","managerEmail"} for caseQaFilters - call it first with no params to discover the available aiAgentUid/teamId/managerEmail values for the tenant when the user names an agent, team, or manager instead of giving its id; do not ask the end user for a uid; ' +
   '{"filters":{"from","to","teamIds","agentIds","accountIds","aiAgentIds","managerEmails"},"requiredData"} for caseQaMetrics/agentScoreCardMetrics; ' +

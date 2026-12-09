@@ -55,12 +55,31 @@ export const agenticAnalyticsFieldShape = {
 };
 
 /** Dispatches the agentic-analytics reportTypes to the domain handler that owns them. Returns null for unknown reportTypes (caller falls through to the core switch). */
+/** Tool arguments that are not report parameters. */
+const NON_PARAM_ARGS = new Set(["reportType", "agenticParams", "userInfo"]);
+
+/**
+ * The report's parameters: `agenticParams`, plus any other top-level argument the model put beside
+ * reportType instead of inside it (the tool's input schema is passthrough so they survive). An
+ * explicit agenticParams field wins over a top-level one of the same name.
+ */
+export const foldAgenticParams = (args = {}) => {
+  const given = args.agenticParams && typeof args.agenticParams === "object" && !Array.isArray(args.agenticParams)
+    ? args.agenticParams
+    : {};
+  const stray = Object.fromEntries(
+    Object.entries(args).filter(([key, value]) => !NON_PARAM_ARGS.has(key) && value !== undefined)
+  );
+
+  return { ...stray, ...given };
+};
+
 export async function handleAgenticAnalyticsReport(reportType, args, credsForRequest) {
   if (!AGENTIC_REPORT_TYPE_SET.has(reportType)) {
     return null;
   }
 
-  const p = args.agenticParams || {};
+  const p = foldAgenticParams(args);
   const { suRestClient } = credsForRequest;
   const identity = { email: resolveTrustedEmail(args.userInfo, credsForRequest) };
 

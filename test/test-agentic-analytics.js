@@ -227,6 +227,37 @@ describe('handleAgenticAnalyticsReport (index.js aggregator)', () => {
     await handleAgenticAnalyticsReport('caseQaInsights', {}, { suRestClient });
     assert.equal(method.mock.calls.length, 1);
   });
+
+  it('folds parameters the model put beside reportType into the report call (flat and nested both work)', async () => {
+    const method = mock.fn(() => Promise.resolve({ status: true, data: { totalChats: 19 } }));
+    const suRestClient = {
+      CaseQa: () => ({}),
+      SupportAgentAnalytics: () => ({ getKpis: method }),
+      AgentPartnerAnalytics: () => ({}),
+      LlmUsage: () => ({}),
+    };
+    await handleAgenticAnalyticsReport(
+      'supportAgentKpis',
+      { reportType: 'supportAgentKpis', startDate: '2026-11-09', endDate: '2026-12-09', agentIds: ['a-1'], userInfo: { email: 'x@y.z' } },
+      { suRestClient }
+    );
+    assert.deepEqual(method.mock.calls[0].arguments[0], { startDate: '2026-11-09', endDate: '2026-12-09', agentIds: ['a-1'] });
+
+    await handleAgenticAnalyticsReport(
+      'supportAgentKpis',
+      { reportType: 'supportAgentKpis', agenticParams: { datePreset: 'last30Days' }, agentIds: ['a-2'] },
+      { suRestClient }
+    );
+    assert.deepEqual(method.mock.calls[1].arguments[0], { agentIds: ['a-2'], datePreset: 'last30Days' });
+  });
+
+  it('foldAgenticParams: explicit agenticParams win, reportType/userInfo never leak in', async () => {
+    const { foldAgenticParams } = await import('../src/agentic/index.js');
+    assert.deepEqual(foldAgenticParams({ reportType: 'x', userInfo: { email: 'e' } }), {});
+    assert.deepEqual(foldAgenticParams({ reportType: 'x', agenticParams: { a: 1 }, a: 2, b: 3 }), { a: 1, b: 3 });
+    assert.deepEqual(foldAgenticParams({ reportType: 'x', agenticParams: 'not-an-object', c: 4 }), { c: 4 });
+    assert.deepEqual(foldAgenticParams(), {});
+  });
 });
 
 // --- shared.js: widget markup sanitizer (regression: transcript case card hijacked the L1 answer) ---
@@ -336,6 +367,16 @@ const registerBothTools = async (creds = { suRestClient: {} }) => {
     tool: (name, description, schema, annotations, handler) => {
       tools[name] = { description, schema, annotations, handler };
     },
+    // registerTool takes a built object schema; `schema` keeps the raw shape so field assertions read the same
+    registerTool: (name, config, handler) => {
+      tools[name] = {
+        description: config.description,
+        schema: config.inputSchema.shape,
+        inputSchema: config.inputSchema,
+        annotations: config.annotations,
+        handler,
+      };
+    },
   };
   await initializeAnalyticsTools({ server, creds });
   await initializeAgenticSuiteAnalyticsTools({ server, creds });
@@ -344,6 +385,17 @@ const registerBothTools = async (creds = { suRestClient: {} }) => {
 };
 
 describe('agentic-suite-analytics tool - registration', () => {
+  it('keeps parameters the model puts beside reportType (passthrough input schema)', async () => {
+    const tools = await registerBothTools();
+    const parsed = tools['agentic-suite-analytics'].inputSchema.safeParse({
+      reportType: 'supportAgentKpis', startDate: '2026-11-09', agentIds: ['a-1'],
+    });
+    assert.ok(parsed.success);
+    assert.equal(parsed.data.startDate, '2026-11-09');
+    assert.deepEqual(parsed.data.agentIds, ['a-1']);
+    assert.ok(tools['agentic-suite-analytics'].description.includes('Example call: {"reportType": "supportAgentKpis"'));
+  });
+
   it('should register as its own tool with only reportType / agenticParams / userInfo fields', async () => {
     const tools = await registerBothTools();
     const tool = tools['agentic-suite-analytics'];
@@ -386,6 +438,8 @@ describe('agentic-suite-analytics tool - formatted descriptions', () => {
     const { description } = tools['agentic-suite-analytics'];
     for (const heading of [
       'How to call',
+      'Which reports for which admin-panel page',
+      'How to present results',
       '1. Case QA / agent scorecards',
       '2. Support Agent (bot/conversation) analytics',
       '3. Agent Partner self-service reporting',
@@ -393,6 +447,14 @@ describe('agentic-suite-analytics tool - formatted descriptions', () => {
     ]) {
       assert.ok(description.includes(`\n\n${heading}\n`), `missing section ${heading}`);
     }
+    // The admin panel's page context (product / tab) must be explained as page hints, never ids,
+    // and every Support Agent report must carry its meaning so a tile question maps to a report.
+    assert.match(description, /product AI Support Agent = section 2\. tab overview = .*supportAgentKpis/);
+    assert.match(description, /never pass source, product or tab as uid/);
+    assert.match(description, /supportAgentKpis - the Overview tiles .*Total Chats/);
+    assert.match(description, /supportAgentSentimentOverview - the Sentiment Analysis tab/);
+    assert.match(description, /product AI Case Quality Auditor = section 1/);
+    assert.match(description, /product AI Agent Partner = section 3/);
     assert.ok(description.split('\n').filter((l) => l.startsWith('  • ')).length >= 10, 'bullets expected');
     assert.equal(description.includes('**'), false, 'no markdown bold - admin UIs render the text verbatim');
     assert.equal(description.includes('`'), false, 'no backticks - admin UIs render the text verbatim');
@@ -431,7 +493,7 @@ describe('agentic-suite-analytics tool - handler', () => {
   it('should nudge to the login tool when there are no creds', async () => {
     const { initializeAgenticSuiteAnalyticsTools } = await import('../src/agentic/agentic-analytics-tool.js');
     let handler;
-    const server = { tool: (_n, _d, _s, _a, h) => { handler = h; } };
+    const server = { registerTool: (_n, _config, h) => { handler = h; } };
     await initializeAgenticSuiteAnalyticsTools({ server, creds: null });
     const result = await handler({ reportType: 'supportAgentAgents' });
     assert.match(result.content[0].text, /login/);
@@ -449,7 +511,7 @@ describe('agentic-suite-analytics tool - handler', () => {
       },
     };
     let handler;
-    const server = { tool: (_n, _d, _s, _a, h) => { handler = h; } };
+    const server = { registerTool: (_n, _config, h) => { handler = h; } };
     await initializeAgenticSuiteAnalyticsTools({ server, creds: null, getCreds: async () => creds });
     const result = await handler({ reportType: 'supportAgentAgents', agenticParams: {} });
     assert.equal(getAgents.mock.calls.length, 1);
@@ -459,7 +521,7 @@ describe('agentic-suite-analytics tool - handler', () => {
   it('should catch a synchronous throw from the SDK (e.g. Joi validation) and return {error, reportType}, not propagate', async () => {
     const { initializeAgenticSuiteAnalyticsTools } = await import('../src/agentic/agentic-analytics-tool.js');
     let handler;
-    const server = { tool: (_n, _d, _s, _a, h) => { handler = h; } };
+    const server = { registerTool: (_n, _config, h) => { handler = h; } };
     // handleAgenticAnalyticsReport's ??-chain calls every domain's suRestClient.<Domain>()
     // accessor unconditionally before checking reportType (see the aggregator test above),
     // so all four must be present even though only CaseQa's method is expected to be invoked.

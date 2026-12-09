@@ -5,6 +5,12 @@ export const LLM_USAGE_REPORT_TYPES = {
   llmUsageDashboard: "llmUsageDashboard",
 };
 
+/** What the report returns; rendered into the tool description next to the report id. */
+export const LLM_USAGE_REPORT_MEANINGS = {
+  [LLM_USAGE_REPORT_TYPES.llmUsageDashboard]:
+    "token and cost consumption for a period, by model, provider and agent (the LLM usage dashboard)",
+};
+
 export const llmUsageParamsDescription =
   '{"range"|"startDate"/"endDate"|"days","model","provider","agentName","metric"} for llmUsageDashboard';
 
