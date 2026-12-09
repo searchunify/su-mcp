@@ -71,8 +71,22 @@ export const foldAgenticParams = (args = {}) => {
     Object.entries(args).filter(([key, value]) => !NON_PARAM_ARGS.has(key) && value !== undefined)
   );
 
-  return { ...stray, ...given };
+  return compactParams({ ...stray, ...given });
 };
+
+/**
+ * Drops parameters a model sends as placeholders - undefined, null, "" or [] - so an unused filter
+ * never reaches the SDK (whose schemas reject empty strings) and a report runs unfiltered instead.
+ */
+export const compactParams = (params = {}) =>
+  Object.fromEntries(
+    Object.entries(params).filter(([, value]) => {
+      if (value === undefined || value === null) return false;
+      if (typeof value === "string") return value.trim() !== "";
+      if (Array.isArray(value)) return value.length > 0;
+      return true;
+    })
+  );
 
 export async function handleAgenticAnalyticsReport(reportType, args, credsForRequest) {
   if (!AGENTIC_REPORT_TYPE_SET.has(reportType)) {

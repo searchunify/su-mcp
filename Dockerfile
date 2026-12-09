@@ -3,6 +3,9 @@ FROM node:24.22.3-alpine
 WORKDIR /app
 
 COPY package.json package-lock.json* ./
+# Temporary while su-sdk 2.1.9 is unpublished: the vendored tarball package.json points at (file:vendor/...).
+# Remove this line together with vendor/ once su-sdk 2.1.9 is on npm.
+COPY vendor ./vendor
 
 RUN npm ci --omit=dev
 

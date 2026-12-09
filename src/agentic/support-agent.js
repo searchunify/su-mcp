@@ -33,7 +33,8 @@ export const SUPPORT_AGENT_REPORT_MEANINGS = {
   [SUPPORT_AGENT_REPORT_TYPES.supportAgentOutcomeDistribution]: "share of each outcome over the period",
   [SUPPORT_AGENT_REPORT_TYPES.supportAgentSankey]: "conversation flow from start to outcome (the Overview sankey)",
   [SUPPORT_AGENT_REPORT_TYPES.supportAgentSessions]:
-    "the Chat Logs table: one row per session with outcome, duration and agent; filter by outcome or search text",
+    "the Chat Logs table: one row per session with outcome, sentiment, feedback, duration and agent; " +
+    "filter by outcome, sentiment (positive/neutral/negative), overall feedback stars or search text",
   [SUPPORT_AGENT_REPORT_TYPES.supportAgentSessionTranscript]:
     "every message of one session (sessionId from supportAgentSessions)",
   [SUPPORT_AGENT_REPORT_TYPES.supportAgentSentimentOverview]:
@@ -45,7 +46,11 @@ export const supportAgentParamsDescription =
   '{"startDate"|"endDate"|"datePreset","granularity","agentIds"} for supportAgent trend/kpi/outcome/sankey/sentiment reportTypes ' +
   '(supportAgentSentimentOverview = 0-100 average score + positive/neutral/negative distribution, supportAgentSentimentTrend = that split per bucket) ' +
   '(when the user names an agent instead of giving its uid, call supportAgentAgents first - it takes no params and lists every agent for the tenant with its uid - then pass the resolved uid(s) as agentIds; do not ask the end user for a uid); ' +
-  '{"outcome","page","pageSize","sortBy","sortOrder","search", ...common} for supportAgentSessions; ' +
+  '{"outcome","sentiment","overallFeedback","search","conversationId","email","page","pageSize","sortBy","sortOrder", ...common} for supportAgentSessions - ' +
+  'outcome: deflected | non_deflected | live_agent | case_created | negative_feedback | unsuccessful; sentiment: positive | neutral | negative; ' +
+  'overallFeedback: 1-5 stars; several values of one filter = comma-separated ("neutral,negative"); filters combine with AND; ' +
+  'sortBy: timestamp | duration | outcome (default timestamp desc); search matches conversation id or email; ' +
+  'send only the filters the user asked for - never an empty string, never a value outside these lists; ' +
   '{"sessionId"} for supportAgentSessionTranscript';
 
 export async function handleSupportAgentReport(reportType, p, suRestClient) {

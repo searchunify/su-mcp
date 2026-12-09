@@ -251,6 +251,24 @@ describe('handleAgenticAnalyticsReport (index.js aggregator)', () => {
     assert.deepEqual(method.mock.calls[1].arguments[0], { agentIds: ['a-2'], datePreset: 'last30Days' });
   });
 
+  it('drops placeholder filters (empty strings, null, empty arrays) before the SDK sees them', async () => {
+    const method = mock.fn(() => Promise.resolve({ status: true, data: { sessions: [] } }));
+    const suRestClient = {
+      CaseQa: () => ({}),
+      SupportAgentAnalytics: () => ({ getSessions: method }),
+      AgentPartnerAnalytics: () => ({}),
+      LlmUsage: () => ({}),
+    };
+    await handleAgenticAnalyticsReport(
+      'supportAgentSessions',
+      { agenticParams: { datePreset: 'last30Days', sentiment: 'neutral', outcome: '', search: '', agentIds: [], conversationId: null } },
+      { suRestClient }
+    );
+    assert.deepEqual(method.mock.calls[0].arguments[0], { datePreset: 'last30Days', sentiment: 'neutral' });
+    const { compactParams } = await import('../src/agentic/index.js');
+    assert.deepEqual(compactParams({ a: ' ', b: 0, c: false, d: [], e: ['x'] }), { b: 0, c: false, e: ['x'] });
+  });
+
   it('foldAgenticParams: explicit agenticParams win, reportType/userInfo never leak in', async () => {
     const { foldAgenticParams } = await import('../src/agentic/index.js');
     assert.deepEqual(foldAgenticParams({ reportType: 'x', userInfo: { email: 'e' } }), {});
