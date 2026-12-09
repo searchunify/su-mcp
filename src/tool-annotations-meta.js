@@ -51,6 +51,20 @@ export const analyticsToolAnnotations = {
   safeForAutomation: false,
 };
 
+/**
+ * Agentic Suite Analytics (Case QA, Support Agent, Agent Partner, LLM usage) — read-only reports
+ * from agentic-suite-analytics via the admin-server gateway; token/API key must carry the
+ * `AgenticAnalytics` scope. The `*Export` reportTypes only queue an export (email/download link).
+ */
+export const agenticSuiteAnalyticsToolAnnotations = {
+  title: "Agentic Suite Analytics",
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: true,
+  safeForAutomation: false,
+};
+
 /** Orchestrated multi-call recipes (read-only; no leadership download APIs). */
 export const executiveBusinessQueryToolAnnotations = {
   title: "Executive business query",
