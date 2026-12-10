@@ -86,6 +86,7 @@ export const buildAgenticSuiteAnalyticsDescription = () => {
       "When the user names reportTypes, or asks for all the data / a dashboard summary, run every named report right away with defaults instead of asking first: datePreset last30Days when no period is given, all agents when none is named, page 1 of sessions.",
       "supportAgentSessionTranscript needs a sessionId: take it from a supportAgentSessions result in the same turn (the most recent session unless the user pointed at one); never ask the user for a sessionId.",
       "Never invent ids: a uid, indexName, agentIds, sessionId or caseId comes from a discovery report, from the page context described below, or from the user; when none of those has it, run the discovery report first.",
+      "Copy ids character for character. They are checked before a report runs: an agent name or a near-miss uid in agentIds / uid is corrected automatically and the response starts with a note saying what was corrected; an unrecognised one returns an invalid_<field> error whose choices list the valid ids with their names - pick from it and call again, never ask the user for an id.",
       'Example call: {"reportType": "supportAgentKpis", "agenticParams": {"datePreset": "last30Days", "agentIds": ["<agent uid>"]}} - everything except reportType goes inside agenticParams.',
     ]),
     section("Which reports for which admin-panel page", [

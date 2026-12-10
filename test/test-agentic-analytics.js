@@ -100,6 +100,11 @@ describe('Agentic Analytics report type counts', () => {
 
 // --- Per-domain dispatch ---
 
+// Well-formed agent uids: agentIds are checked before a Support Agent report runs (id-resolution.js),
+// so fixtures must look like real uids to pass straight through.
+const AGENT_A = '763181fc-d114-4cd6-8458-6767d641be31';
+const AGENT_B = 'c0ffee00-1111-4222-8333-444455556666';
+
 function mockSuRestClient(domainAccessor, methodName, resolvedValue) {
   const method = mock.fn(() => Promise.resolve(resolvedValue));
   return { suRestClient: { [domainAccessor]: () => ({ [methodName]: method }) }, method };
@@ -144,9 +149,11 @@ describe('handleSupportAgentReport dispatch', () => {
       status: true,
       data: { messages: [] },
     });
-    await handleSupportAgentReport('supportAgentSessionTranscript', { sessionId: 's1' }, suRestClient);
+    // A real uuid: sessionId is checked before the report runs (see test-id-resolution.js).
+    const sessionId = '7f0c3e16-2196-48a4-b6e2-a5595c6b2744';
+    await handleSupportAgentReport('supportAgentSessionTranscript', { sessionId }, suRestClient);
     assert.equal(method.mock.calls.length, 1);
-    assert.deepEqual(method.mock.calls[0].arguments[0], { sessionId: 's1' });
+    assert.deepEqual(method.mock.calls[0].arguments[0], { sessionId });
   });
 
   it('should return null for a reportType outside its domain', async () => {
@@ -238,17 +245,17 @@ describe('handleAgenticAnalyticsReport (index.js aggregator)', () => {
     };
     await handleAgenticAnalyticsReport(
       'supportAgentKpis',
-      { reportType: 'supportAgentKpis', startDate: '2026-11-09', endDate: '2026-12-09', agentIds: ['a-1'], userInfo: { email: 'x@y.z' } },
+      { reportType: 'supportAgentKpis', startDate: '2026-11-09', endDate: '2026-12-09', agentIds: [AGENT_A], userInfo: { email: 'x@y.z' } },
       { suRestClient }
     );
-    assert.deepEqual(method.mock.calls[0].arguments[0], { startDate: '2026-11-09', endDate: '2026-12-09', agentIds: ['a-1'] });
+    assert.deepEqual(method.mock.calls[0].arguments[0], { startDate: '2026-11-09', endDate: '2026-12-09', agentIds: [AGENT_A] });
 
     await handleAgenticAnalyticsReport(
       'supportAgentKpis',
-      { reportType: 'supportAgentKpis', agenticParams: { datePreset: 'last30Days' }, agentIds: ['a-2'] },
+      { reportType: 'supportAgentKpis', agenticParams: { datePreset: 'last30Days' }, agentIds: [AGENT_B] },
       { suRestClient }
     );
-    assert.deepEqual(method.mock.calls[1].arguments[0], { agentIds: ['a-2'], datePreset: 'last30Days' });
+    assert.deepEqual(method.mock.calls[1].arguments[0], { agentIds: [AGENT_B], datePreset: 'last30Days' });
   });
 
   it('drops placeholder filters (empty strings, null, empty arrays) before the SDK sees them', async () => {

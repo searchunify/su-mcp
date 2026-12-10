@@ -1,4 +1,5 @@
 import { callSdk } from "./shared.js";
+import { resolveIds, listFrom, invalidIdResult, withResolutionNote, memoized } from "./id-resolution.js";
 
 /** Agent Partner Analytics - self-service partner reporting suite (search-clients, adoption, overview, tag-trends, feedback). */
 export const AGENT_PARTNER_REPORT_TYPES = {
@@ -47,11 +48,87 @@ export const agentPartnerParamsDescription =
   '{"uid","indexName","from","to","caseId","featureTypes","limit","offset","sortingField","sortType"} for agentPartnerFeedbackResponseFeedback (drop limit/offset/sortingField/sortType for Details); ' +
   '*Export variants add {"delivery":"email"|"download","recipients","scName"} (email requires 1-5 recipients); ' +
   'to resolve an agent named by the user (instead of its id) before filtering a feedback report, call agentPartnerFeedbackAgentNames first (optional {"caseId"}); ' +
-  'before filtering a tag-trends report by agent, call agentPartnerTagTrendsFilterAgents first ({"uid","from","to"}); do not ask the end user for an id';
+  'before filtering a tag-trends report by agent, call agentPartnerTagTrendsFilterAgents first ({"uid","from","to"}); do not ask the end user for an id; ' +
+  'uid is checked against agentPartnerSearchClients before a report runs: a client name or a near-miss uid is corrected automatically and the response says so; anything else returns invalid_uid with the tenant\'s clients as choices - pick the uid from them and call again';
+
+const AGENT_PARTNER_REPORT_TYPE_SET = new Set(Object.values(AGENT_PARTNER_REPORT_TYPES));
+
+/** Reports that take no search-client `uid` (see agentPartnerParamsDescription). */
+const REPORTS_WITHOUT_UID = new Set([
+  AGENT_PARTNER_REPORT_TYPES.agentPartnerSearchClients,
+  AGENT_PARTNER_REPORT_TYPES.agentPartnerAdoptionCaseEscalation,
+  AGENT_PARTNER_REPORT_TYPES.agentPartnerAdoptionCaseEscalationExport,
+  AGENT_PARTNER_REPORT_TYPES.agentPartnerFeedbackFeatureTypes,
+  AGENT_PARTNER_REPORT_TYPES.agentPartnerFeedbackAgentNames,
+]);
+
+/** How long a tenant's search-client list is reused for uid checks before it is fetched again. */
+const SEARCH_CLIENTS_TTL_MS = 5 * 60 * 1000;
+
+const UID_HINT =
+  "uid must be a search-client uid of this tenant. Pick the uid of the client the user means from choices " +
+  "(name → uid) and call again; do not ask the user for a uid.";
+
+/** A memo key for the caller's search-client list, when the SDK client exposes enough to tell callers apart. */
+const searchClientsMemoKey = (suRestClient) => {
+  const c = suRestClient ?? {};
+  const parts = [c.instance ?? c.config?.instance, c.email ?? c.config?.email, c.uid ?? c.config?.uid].filter(Boolean);
+
+  return parts.length ? `agentPartnerSearchClients|${parts.join("|")}` : null;
+};
+
+/**
+ * Verifies the search-client `uid` of a report against agentPartnerSearchClients (see
+ * id-resolution.js): an exact uid passes, a client name or a near-miss uid is corrected, anything
+ * else is an invalid_uid error listing the tenant's clients. When the list cannot be fetched the
+ * report runs with the uid as given, so a discovery outage never blocks a correct call.
+ * @returns {{ params: object, resolved: Array } | { error: object }}
+ */
+async function prepareAgentPartnerParams(reportType, p, AgentPartner, suRestClient) {
+  if (REPORTS_WITHOUT_UID.has(reportType) || typeof p.uid !== "string" || !p.uid.trim()) {
+    return { params: p, resolved: [] };
+  }
+
+  const check = await resolveIds({
+    values: p.uid,
+    idKey: "uid",
+    nameKey: "name",
+    fetchEntries: () =>
+      memoized(searchClientsMemoKey(suRestClient), SEARCH_CLIENTS_TTL_MS, async () =>
+        listFrom(await AgentPartner.getSearchClients({}), "searchClients")
+      ),
+  });
+  if (check.invalid.length) {
+    return {
+      error: invalidIdResult({
+        reportType,
+        field: "uid",
+        invalid: check.invalid,
+        hint: UID_HINT,
+        entries: check.entries,
+        idKey: "uid",
+        nameKey: "name",
+      }),
+    };
+  }
+
+  return { params: check.ids.length ? { ...p, uid: check.ids[0] } : p, resolved: check.resolved };
+}
 
 export async function handleAgentPartnerReport(reportType, p, suRestClient) {
-  const R = AGENT_PARTNER_REPORT_TYPES;
+  if (!AGENT_PARTNER_REPORT_TYPE_SET.has(reportType)) return null;
   const AgentPartner = suRestClient.AgentPartnerAnalytics();
+
+  const prepared = await prepareAgentPartnerParams(reportType, p ?? {}, AgentPartner, suRestClient);
+  if (prepared.error) return prepared.error;
+
+  const result = await runAgentPartnerReport(reportType, prepared.params, AgentPartner);
+
+  return withResolutionNote(result, "uid", prepared.resolved);
+}
+
+function runAgentPartnerReport(reportType, p, AgentPartner) {
+  const R = AGENT_PARTNER_REPORT_TYPES;
 
   switch (reportType) {
     case R.agentPartnerSearchClients:

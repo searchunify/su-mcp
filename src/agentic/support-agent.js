@@ -1,4 +1,5 @@
 import { callSdk } from "./shared.js";
+import { isUuid, resolveIds, listFrom, invalidIdResult, withResolutionNote } from "./id-resolution.js";
 
 /** Bot/chatbot conversation analytics - Agentic Suite "Support Agent" domain. */
 export const SUPPORT_AGENT_REPORT_TYPES = {
@@ -45,6 +46,7 @@ export const SUPPORT_AGENT_REPORT_MEANINGS = {
 export const supportAgentParamsDescription =
   '{"startDate"|"endDate"|"datePreset","granularity","agentIds"} for supportAgent trend/kpi/outcome/sankey/sentiment reportTypes ' +
   '(supportAgentSentimentOverview = 0-100 average score + positive/neutral/negative distribution, supportAgentSentimentTrend = that split per bucket) ' +
+  '(agentIds are checked before the report runs: an agent name or a near-miss uid is corrected automatically and the response says so; anything else returns invalid_agentIds with the tenant\'s agents as choices - pick the uid from them and call again) ' +
   '(when the user names an agent instead of giving its uid, call supportAgentAgents first - it takes no params and lists every agent for the tenant with its uid - then pass the resolved uid(s) as agentIds; do not ask the end user for a uid); ' +
   '{"outcome","sentiment","overallFeedback","search","conversationId","email","page","pageSize","sortBy","sortOrder", ...common} for supportAgentSessions - ' +
   'outcome: deflected | non_deflected | live_agent | case_created | negative_feedback | unsuccessful; sentiment: positive | neutral | negative; ' +
@@ -53,9 +55,80 @@ export const supportAgentParamsDescription =
   'send only the filters the user asked for - never an empty string, never a value outside these lists; ' +
   '{"sessionId"} for supportAgentSessionTranscript';
 
+const SUPPORT_AGENT_REPORT_TYPE_SET = new Set(Object.values(SUPPORT_AGENT_REPORT_TYPES));
+
+/** Reports that do not take agentIds: the agents list itself, and a transcript (keyed by sessionId). */
+const REPORTS_WITHOUT_AGENT_IDS = new Set([
+  SUPPORT_AGENT_REPORT_TYPES.supportAgentAgents,
+  SUPPORT_AGENT_REPORT_TYPES.supportAgentSessionTranscript,
+]);
+
+/**
+ * Ids that must be copied verbatim from an earlier report. There is no list to repair them from,
+ * so a malformed one is rejected with the way to get it right instead of reaching the DB.
+ */
+const VERBATIM_UUID_FIELDS = {
+  [SUPPORT_AGENT_REPORT_TYPES.supportAgentSessions]: ["conversationId"],
+  [SUPPORT_AGENT_REPORT_TYPES.supportAgentSessionTranscript]: ["sessionId"],
+};
+
+const AGENT_IDS_HINT =
+  "agentIds must be agent uids. Pick the uid of the agent the user means from choices (name → id) and call again; " +
+  "when choices are missing run supportAgentAgents first. Do not ask the user for a uid.";
+
+/**
+ * Checks the ids in `p` before a Support Agent report runs (see id-resolution.js):
+ * agentIds are verified against supportAgentAgents - a uuid passes untouched, an agent name or a
+ * near-miss uid is corrected, anything else is an invalid_agentIds error with the agents to pick
+ * from; sessionId / conversationId must be well-formed uuids.
+ * @returns {{ params: object, resolved: Array } | { error: object }}
+ */
+async function prepareSupportAgentParams(reportType, p, SupportAgent) {
+  for (const field of VERBATIM_UUID_FIELDS[reportType] ?? []) {
+    const value = p[field];
+    if (value !== undefined && !isUuid(String(value))) {
+      return {
+        error: invalidIdResult({
+          reportType,
+          field,
+          invalid: [value],
+          hint: `${field} must be the uuid copied exactly from a supportAgentSessions row; run supportAgentSessions again and copy it.`,
+        }),
+      };
+    }
+  }
+
+  if (REPORTS_WITHOUT_AGENT_IDS.has(reportType) || p.agentIds === undefined) return { params: p, resolved: [] };
+
+  const check = await resolveIds({
+    values: p.agentIds,
+    isWellFormed: isUuid,
+    fetchEntries: async () => listFrom(await SupportAgent.getAgents(), "agents"),
+  });
+  const invalid = [...check.invalid, ...check.unverified];
+  if (invalid.length) {
+    return {
+      error: invalidIdResult({ reportType, field: "agentIds", invalid, hint: AGENT_IDS_HINT, entries: check.entries }),
+    };
+  }
+
+  return { params: check.ids.length ? { ...p, agentIds: check.ids } : p, resolved: check.resolved };
+}
+
 export async function handleSupportAgentReport(reportType, p, suRestClient) {
-  const R = SUPPORT_AGENT_REPORT_TYPES;
+  if (!SUPPORT_AGENT_REPORT_TYPE_SET.has(reportType)) return null;
   const SupportAgent = suRestClient.SupportAgentAnalytics();
+
+  const prepared = await prepareSupportAgentParams(reportType, p ?? {}, SupportAgent);
+  if (prepared.error) return prepared.error;
+
+  const result = await runSupportAgentReport(reportType, prepared.params, SupportAgent);
+
+  return withResolutionNote(result, "agentIds", prepared.resolved);
+}
+
+function runSupportAgentReport(reportType, p, SupportAgent) {
+  const R = SUPPORT_AGENT_REPORT_TYPES;
 
   switch (reportType) {
     case R.supportAgentAgents:
