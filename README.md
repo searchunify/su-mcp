@@ -9,6 +9,7 @@ By leveraging [su-sdk-js](https://www.npmjs.com/package/su-sdk), this server exp
 
 - **LLM-Integrated Enterprise Search** -- Power GenAI tools like Claude with context-aware, enterprise-grade search from SearchUnify, enabling more relevant, trusted, and explainable responses.
 - **Search Analytics** -- Retrieve analytics reports (top queries, zero-result queries, conversion data, and more) directly through AI assistants. The MCP server sets `sendMcpConsumptionTrack: true` on the SDK so analytics HTTP calls include `X-SearchUnify-MCP-Track: 1` for daily usage tracking in the analytics service (documented in the analytics repo under `docs/mcp-consumption-tracking.md`).
+- **Agentic Suite Analytics** -- Case QA & agent scorecards, Support Agent (bot/conversation) analytics, Agent Partner self-service reporting and LLM token/cost usage, exposed as the dedicated `agentic-suite-analytics` tool (needs an API key / token scoped `AgenticAnalytics`).
 - **Faceted Filtering** -- Discover and apply facet/filter options to narrow search results by category, source, index, and other dimensions.
 - **Multiple Authentication Methods** -- Supports API Key, OAuth 2.0 Password Grant, Client Credentials Grant, and tool-based login (link-in-chat) for flexible, enterprise-grade security.
 - **Dual Transport** -- Runs over **stdio** (for local tools like Claude Desktop) or **HTTP** (Streamable HTTP for remote/cloud clients), or both simultaneously.
@@ -91,7 +92,7 @@ Retrieves available filter/facet options for a search query. Use this tool first
 
 ### 4. `analytics`
 
-Retrieves analytics reports from SearchUnify (Overview, Conversions, Content, Sessions, and **Leadership**). Calls go through the SDK to **`POST /api/v2/...`** on your admin instance. MCP sets `X-SearchUnify-MCP-Track: 1` for consumption tracking.
+Retrieves analytics reports from SearchUnify (Overview, Conversions, Content, Sessions, and **Leadership**). Calls go through the SDK to **`POST /api/v2/...`** on your admin instance. MCP sets `X-SearchUnify-MCP-Track: 1` for consumption tracking. Agentic Suite reports (Case QA, Support Agent, Agent Partner, LLM usage) are **not** on this tool — see [`agentic-suite-analytics`](#7-agentic-suite-analytics).
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -158,6 +159,47 @@ Runs **Phase 1 executive** analytics recipes (Q11 traffic, Q12 search-without-cl
 | `includeLeadershipQuarterly` | boolean | No | Q4 only: also call **`/api/v2/leadership/*`** USSV + ASSV (same **`/api/v2/*`** auth as other analytics mirrors). |
 
 **Docs:** [`analytics/docs/business-queries/README.md`](../analytics/docs/business-queries/README.md) (formulas, rollup checklist, orchestration).
+
+---
+
+### 7. `agentic-suite-analytics`
+
+Retrieves **Agentic Suite Analytics** reports: Case QA & agent scorecards, Support Agent (bot/conversation) analytics, Agent Partner self-service reporting, and LLM token/cost consumption. These live in a separate service (`agentic-suite-analytics`, reached through the agentic-suite-admin-server gateway at **`/su-agent-suite/api/v1/agentic-analytics/api/v1/...`**) and need a token / API key scoped **`AgenticAnalytics`** -- without it every call returns `You are not authorized`.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `reportType` | `string` (enum) | Yes | Report identifier (catalog below). |
+| `agenticParams` | `object` | Varies | That report's parameters as one flat JSON object matching the `su-sdk` method signature (dates, filters, pagination all go here; there is no top-level `startDate` / `endDate` / `count`). The field description lists the fields per report. |
+| `userInfo` | `object` | No | Server-injected end-user identity (same as the `search` tool); binds `myScoreCard` / `myScoreCardDetails` to the caller. Not an LLM argument. |
+
+**Report catalog** (discovery reports resolve names to ids -- call them first instead of asking the end user for a uid):
+
+| Domain | `reportType` values |
+|--------|---------------------|
+| Case QA / agent scorecards | `caseQaFilters` (discovery), `caseQaMetrics`, `caseQaCaseDetails`, `caseQaDetail`, `caseQaInsights`, `agentScoreCardMetrics`, `myScoreCard`, `myScoreCardDetails` |
+| Support Agent analytics | `supportAgentAgents` (discovery), `supportAgentKpis`, `supportAgentTrendsVolumeOutcome`, `supportAgentTrendsDuration`, `supportAgentTrendsCsat`, `supportAgentOutcomeDistribution`, `supportAgentSankey`, `supportAgentSessions`, `supportAgentSessionTranscript`, `supportAgentSentimentOverview`, `supportAgentSentimentTrend` (su-sdk >= 2.1.8) |
+| Agent Partner -- discovery | `agentPartnerSearchClients`, `agentPartnerTagTrendsFilterAgents`, `agentPartnerTagTrendsFilterProducts`, `agentPartnerFeedbackFeatureTypes`, `agentPartnerFeedbackAgentNames` |
+| Agent Partner -- adoption | `agentPartnerAdoptionContentSources`, `agentPartnerAdoptionRaAdoption`, `agentPartnerAdoptionAhAdoption`, `agentPartnerAdoptionCaseEscalation`, `agentPartnerAdoptionAverageTtr` (each also as `...Export`) |
+| Agent Partner -- overview | `agentPartnerOverviewTileData`, `agentPartnerOverviewAgentEngagement`, `agentPartnerOverviewMttrReport`, `agentPartnerOverviewAgentWiseReport` (the last three also as `...Export`) |
+| Agent Partner -- tag trends | `agentPartnerTagTrendsSpikeWatchlist`, `agentPartnerTagTrendsFrequency` (both also as `...Export`), `agentPartnerTagTrendsTopPairs` |
+| Agent Partner -- feedback | `agentPartnerFeedbackResponseFeedback`, `agentPartnerFeedbackResponseFeedbackDetails`, `agentPartnerFeedbackExport` |
+| LLM usage | `llmUsageDashboard` |
+
+`...Export` variants queue the same report for delivery and take `{"delivery": "email" | "download", "recipients", "scName"}` in `agenticParams` (email requires 1-5 recipients).
+
+---
+
+### 8. Custom reports: `list-custom-reports`, `run-custom-report`, `get-custom-report-filter-options`
+
+Read only access to the **published** custom analytics reports of the tenant (instances with SearchUnify custom
+reports). The tenant comes from the credential. Report definitions are never returned, and nothing can be created,
+changed or published. On an instance without custom reports the tools answer "Custom reports are not available".
+
+| Tool | Parameters | Returns |
+|------|------------|---------|
+| `list-custom-reports` | `search` (optional words in the name or description) | `id`, `name`, `description`, `section`, `widget`, `columns`, `defaultRange`, `customFilters` (with `hasOptions`) |
+| `run-custom-report` | `reportId` (required); `startDate` + `endDate` (`YYYY-MM-DD`, at most 366 days; omit both for the report's default period ending today); `searchClientUids` (omit for **all** search clients); `userType` (`all`, `internal`, `external`, `externalOnly`); `page`; `pageSize` (default 20, max 50); `sortBy`, `sortDir`; `customFilters` (name -> value); `columnSearch` (column key -> text) | rows keyed by column label, `total`, `page`, `totalPages`, `totals`, notes (more pages, data available up to a day) |
+| `get-custom-report-filter-options` | `reportId`, `filterName`, `search` (optional) | the values of a dropdown or multiselect custom filter |
 
 ---
 
@@ -876,6 +918,13 @@ See also: [su-sdk-js README](../su-sdk-js/README.md#leadership-dashboard) (Leade
 ---
 
 ## Changelog
+
+### v2.3.0
+- Agentic Suite Analytics as its own tool, `agentic-suite-analytics`: Case QA and agent scorecards, Support Agent
+  analytics (sentiment overview and trend, session filters), Agent Partner reporting and LLM usage; copied ids are
+  checked and repaired before a report runs
+- Custom reports, read only: `list-custom-reports`, `run-custom-report`, `get-custom-report-filter-options`
+- su-sdk 2.1.10
 
 ### v2.0.0
 - Full OAuth 2.0 proxy flow with PKCE for Claude public directory listing (`/mcp` endpoint)
