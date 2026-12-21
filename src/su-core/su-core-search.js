@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { formatForClaude, formatArraysToString } from "./../utils.js";
 import { log } from "../logger.js";
+import { releaseCache } from "../release/release-cache.js";
+import { filterParamsForRelease } from "../release/release-params.js";
 import {
   searchToolAnnotations,
   getFilterOptionsToolAnnotations,
@@ -76,10 +78,15 @@ const initializeSearchTools = async ({ server, creds, getCreds }) => {
       requestParams.aggregations = aggregations.map((a) => ({ type: a.type, filter: [a.filter] }));
     }
 
-    const effectiveEmail = requestParams.email;
+    // Release-gated params: the instance release comes from the cached poll API (fails open).
+    const release = (await releaseCache.get(c.config?.instance))?.release ?? null;
+    const gated = filterParamsForRelease(requestParams, release);
+    const finalParams = gated.params;
+
+    const effectiveEmail = finalParams.email;
     const maskedEmail = effectiveEmail ? `${effectiveEmail[0]}****@${effectiveEmail.split('@')[1]}` : '(none)';
-    log(`[Search] query: ${JSON.stringify(searchString)} aggregations: ${JSON.stringify(aggregations ?? [])} uid: ${effectiveUid} email: ${maskedEmail} endUser: ${userInfo?.email ? 'yes' : 'no'}`);
-    const searchResponse = await Search.getSearchResults(requestParams);
+    log(`[Search] query: ${JSON.stringify(searchString)} aggregations: ${JSON.stringify(aggregations ?? [])} uid: ${effectiveUid} email: ${maskedEmail} endUser: ${userInfo?.email ? 'yes' : 'no'} release: ${release ?? 'unknown'}${gated.dropped.length ? ` droppedParams: ${gated.dropped.join(',')}` : ''}`);
+    const searchResponse = await Search.getSearchResults(finalParams);
 
     if(!searchResponse?.data){
       log(`[Search] API error — query: "${searchString}", response: ${JSON.stringify(searchResponse)}`);
