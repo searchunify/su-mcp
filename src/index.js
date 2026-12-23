@@ -13,6 +13,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js";
 import { rateLimit } from "express-rate-limit";
+import { createApiKeyRateLimits } from "./rate-limits.js";
 import { validateCreds, getCredsFromHeaders, buildCredsFromSuToken } from "./validations.js";
 import { initializeTools } from "./tools.js";
 import { SUMcpOAuthProvider } from "./auth/oauth-provider.js";
@@ -491,7 +492,7 @@ function setupNonOAuthMcpRoutes(app, creds, mcpRateLimit) {
     res.status(204).end();
   });
 
-  app.all("/mcp-api", mcpRateLimit, express.json(), async (req, res) => {
+  app.all("/mcp-api", ...createApiKeyRateLimits(), express.json(), async (req, res) => {
     const ts = new Date().toISOString();
     log(`[MCP HTTP] ${ts} ${req.method} /mcp-api (api-key)`);
     try {
